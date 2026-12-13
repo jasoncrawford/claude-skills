@@ -1,6 +1,6 @@
 ---
 name: vercel-supabase-stack
-description: Use when starting a new project and choosing a hosting and database stack, when setting up Vercel serverless functions with Supabase, or when debugging issues with Vercel dev, Supabase CLI, or the interaction between them
+description: Use when starting a new project and choosing a hosting and database stack, when setting up Vercel serverless functions with Supabase, when setting up production deploys or applying migrations on merge (before writing any deploy or migrate workflow), or when debugging issues with Vercel dev, Supabase CLI, or the interaction between them
 ---
 
 # Vercel + Supabase Stack
@@ -213,13 +213,28 @@ define: {
 
 These become global constants replaced at build time. The frontend never reads `process.env` directly.
 
+## Production Deploys: Use the Two Integrations
+
+Let each platform's GitHub integration deploy `main`. Don't write your own deploy workflow.
+
+- **Vercel's Git integration** builds and deploys `main` to production, and builds a preview for each PR. Leave `git.deploymentEnabled` out of `vercel.json`. Setting `"main": false` turns production deploys off.
+- **Supabase's GitHub integration** applies new files in `supabase/migrations` to the production database on each merge to `main`. **It's available on every plan, free included, and doesn't need Branching.** Set it up in the Supabase project under **Integrations > GitHub**: connect the repo, set the working directory to `.` (see below), set the production branch to `main`, and turn **"Deploy to production"** on.
+
+Neither one needs a credential in the repo or in CI. Don't replace them with a GitHub Actions workflow that runs `supabase db push` and `vercel deploy`. That needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and `VERCEL_TOKEN` as secrets. Supabase only shows the database password once, so recovering it means a reset that takes the live app down. And if any secret is missing, nothing deploys. One project did exactly this: production silently stopped updating for three merges, and the fix was to go back to the integrations.
+
+**What the Supabase integration pushes to production:** migrations, plus any edge functions and storage buckets declared in `config.toml`. It doesn't push `config.toml`'s auth, API or other settings, or run the seed, unless a `[remotes.<name>]` section names the production project ID. Keep `config.toml` free of `[remotes]` unless you mean to manage production's config from the file. Otherwise local values like `site_url = "http://localhost:3000"` could reach production. A test that reads `config.toml` and fails on `^\[remotes` is a cheap guard.
+
+**Ordering:** the two integrations run side by side after a merge, so new code can go live a minute before its migration, or after. Write migrations the old code can live with (add columns and tables; drop or rename only in a later change). When new code needs a new column or table, merge the migration in its own PR first.
+
+Supabase recommends making its check required in GitHub branch protection, so a PR can't merge when its migrations fail to apply.
+
 ## Supabase Branching (Preview Environments)
 
 Supabase Branching creates an isolated database for each PR branch, paired with Vercel's preview deploys. Each preview gets its own Supabase instance with migrations applied and seed data loaded.
 
 ### GitHub Integration Setup
 
-In the Supabase dashboard under **Project Settings > Integrations > GitHub**:
+The same integration as in production deploys above. Branching only adds preview databases. In the Supabase dashboard under **Project Settings > Integrations > GitHub**:
 
 - **Supabase directory** must be set to `.` (the repo root), NOT `supabase`. The setting means "the directory that *contains* your `supabase/` folder." Setting it to `supabase` causes path doubling — the system looks for `supabase/supabase/seed.sql` instead of `supabase/seed.sql`.
 - **"Deploy to production"** must be **ON** ("Deploy changes to production on push including PR merges"). Without this, migrations only apply to branch databases — the production database never receives new migrations when PRs merge. This caused a production outage: a new column was never added to production, queries referencing it silently returned null, and the page appeared empty despite data existing.
@@ -293,9 +308,9 @@ If you see `failed to parse config: 'db' has invalid keys:`, remove the offendin
 | Realtime not working locally | Table not added to realtime publication | Add `ALTER PUBLICATION supabase_realtime ADD TABLE your_table;` to migration |
 | Deploy works but API returns 500 | Missing env vars in Vercel dashboard | Check all required vars are set for the Production environment |
 | Supabase project pauses on free tier | No activity for 7 days | Visit the dashboard to unpause; set a reminder if tests depend on cloud |
-| `supabase db push` fails with `unknown flag: --project-ref` | The `--project-ref` flag was removed from newer CLI versions | Remove the flag; pass the project ref via `SUPABASE_PROJECT_ID` env var instead |
-| `supabase db push` fails with "IPv6 is not supported on your current network" | GitHub Actions runners don't support IPv6; Supabase resolves to an IPv6 address | Run `supabase link --project-ref $REF` as a step before `db push` — this caches the IPv4 connection pooler URL |
-| Migration workflow fix merged but migrations still not applied | The migrate workflow only triggers on `supabase/migrations/**` path changes; a workflow-only fix won't re-trigger it | Add `workflow_dispatch` to the workflow so it can be manually triggered from the Actions tab |
+| `supabase db push` (by hand from a laptop) fails with `unknown flag: --project-ref` | The `--project-ref` flag was removed from newer CLI versions | Remove the flag; pass the project ref via `SUPABASE_PROJECT_ID` env var instead |
+| `supabase db push` fails with "IPv6 is not supported on your current network" | The network (e.g. a CI runner) has no IPv6; Supabase resolves to an IPv6 address | Run `supabase link --project-ref $REF` before `db push`, which caches the IPv4 pooler URL. Better for CI: use the GitHub integration and don't push from CI at all |
+| Merges stop reaching production after adding a deploy workflow | A hand-rolled workflow turned off Vercel's `main` deploys (`git.deploymentEnabled.main: false`) and needs secrets that aren't set | Delete the workflow, remove that `vercel.json` setting, and connect Supabase's GitHub integration with "Deploy to production" on (any plan) |
 | Branching seed file not found (`supabase/supabase/seed.sql`) | GitHub integration "Supabase directory" set to `supabase` instead of `.` | Change to `.` in Project Settings > Integrations > GitHub |
 | Branching config parse error (`invalid keys`) | `health_timeout` or other newer config keys not supported by branching CLI | Remove the unsupported key from `config.toml` |
 | Seed runs but login fails silently | `crypt()`/`gen_salt()` not in search path, or `DO $$` block swallowing errors | Use `extensions.crypt()`, plain INSERTs, and include `auth.identities` row |
@@ -309,11 +324,13 @@ If you see `failed to parse config: 'db' has invalid keys:`, remove the offendin
 - [ ] `api/tsconfig.json` with CommonJS module format
 - [ ] `vercel.json` with API routing
 - [ ] Supabase cloud project created and linked (`supabase link`)
-- [ ] Migrations pushed to cloud (`supabase db push`)
+- [ ] Initial migrations pushed to cloud once (`supabase db push` from a laptop). After that, the GitHub integration applies them
 - [ ] Realtime enabled for tables that need subscriptions
 - [ ] Test schema created (if using schema-based test isolation)
-- [ ] Auto-deploy on push to main configured
-- [ ] Supabase Branching: GitHub integration "Deploy to production" enabled
-- [ ] Supabase Branching: GitHub integration "Supabase directory" set to `.`
+- [ ] Vercel deploys `main` through its Git integration (no `git.deploymentEnabled.main: false` in `vercel.json`)
+- [ ] Supabase GitHub integration connected, with "Deploy to production" on and production branch `main` (any plan; not Branching-only)
+- [ ] Supabase GitHub integration working directory set to `.`
+- [ ] `config.toml` has no `[remotes]` section unless production's config is meant to come from it
+- [ ] No hand-rolled deploy or migrate workflow, and no deploy credentials in CI secrets
 - [ ] Supabase Branching: `seed.sql` uses `extensions.crypt()` and plain INSERTs
 - [ ] Supabase Branching: `config.toml` has no unsupported keys (e.g., `health_timeout`)

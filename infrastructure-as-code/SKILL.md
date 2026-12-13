@@ -41,7 +41,7 @@ supabase/migrations/
 
 Apply with: `supabase db push` (or equivalent for your stack).
 
-Auto-deploy on merge: add a CI workflow that runs `supabase db push` on push to `main` when migration files change.
+Auto-apply on merge: **use the platform's own integration first.** For Supabase, that's the GitHub integration with "Deploy to production" on. It works on every plan, needs no secrets, and applies `supabase/migrations` when you merge to `main` (see **vercel-supabase-stack**). Write your own CI workflow that runs `supabase db push` only if no integration can do the job. That route needs a database password and an access token stored as CI secrets, and it fails closed: if those are missing, nothing deploys.
 
 ## Service Config Files
 
@@ -68,11 +68,12 @@ Stop and find the file-based equivalent if you're about to:
 - Suggest clicking through a dashboard to configure something
 - Write setup steps that can't be replayed by cloning the repo and running a command
 - Create infrastructure that only exists in a platform's UI with no corresponding file
+- Write a deploy or migrate workflow that needs platform credentials as CI secrets when the platform has a GitHub integration that does the same job. Connecting an integration is the one dashboard step worth taking: it keeps credentials out of CI entirely. Record it in the README so it can be replayed.
 
 ## Checklist
 
 - [ ] Database migrations in versioned files, not applied manually
-- [ ] Migrations auto-applied in CI on merge to main
+- [ ] Migrations auto-applied on merge to main, through the platform's integration where one exists (Supabase: GitHub integration, "Deploy to production")
 - [ ] Service config (build, start, health check) in a committed config file
 - [ ] CI/CD pipelines in `.github/workflows/` (or equivalent)
 - [ ] `.env.example` documents all required env var names
