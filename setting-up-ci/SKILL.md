@@ -111,6 +111,8 @@ Once CI passes for the first time:
 
 Auto-merge is the key to making this workflow low-friction. Without it, every PR needs a manual "click merge" step. With it:
 
+> **Only with required status checks.** Auto-merge waits only for *required* checks. A private repo on GitHub Free can't have branch protection or rulesets, so there are no required checks and `gh pr merge --auto` merges at once, before CI finishes. There, wait for the CI run yourself, then merge (see `new-project-setup`, phase 5).
+
 - Push a branch, open a PR with auto-merge enabled
 - Walk away (or start the next task)
 - CI passes → PR merges → branch is deleted → done

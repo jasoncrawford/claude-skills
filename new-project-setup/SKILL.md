@@ -58,6 +58,12 @@ Add continuous integration once you have tests.
 
 Configure the repo to match the standard setup (modeled on jasoncrawford/brunel). Run these after CI is set up and you know your job names.
 
+**Check the plan first.** On GitHub Free, a **private** repo gets no branch protection, no rulesets and no secret scanning: the API answers 403 "Upgrade to GitHub Pro or make this repository public" (422 for secret scanning). Test with `gh api repos/OWNER/REPO/rulesets`. If it is blocked:
+- Tell the user and let them choose: upgrade the account to GitHub Pro (they do the purchase), or make the repo public. Don't quietly skip it.
+- Still apply the merge strategy and Dependabot alerts below; those work on Free.
+- **Do not turn on `allow_auto_merge`.** With no required checks, auto-merge (`gh pr merge --auto`) merges at once, before CI finishes. Until protection exists, "merge when green" means: `gh run watch <run-id> --exit-status` on the PR's head commit, then `gh pr merge --merge`.
+- Note the gap in the project's memory, so later sessions don't assume CI gates merges.
+
 **Merge strategy — merge commits only, auto-delete branches, allow auto-merge:**
 ```bash
 gh api repos/OWNER/REPO -X PATCH \
