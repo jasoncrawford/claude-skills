@@ -49,6 +49,8 @@ npm version patch   # or minor / major
 git push --tags
 ```
 
+If the repo uses branch-discipline (main is read-only, changes land via PR), don't run `npm version` directly on main. Instead: branch, run `npm version <level> --no-git-tag-version`, commit (message `x.y.z`, matching `npm version`'s default), push, open a PR, let it merge normally through CI. Only push the tag *after* the bump PR is merged — the tag push is a separate, deliberate action that immediately publishes to the public registry, so treat it as irreversible and don't bundle it into the PR workflow. If a tracking issue asked for "publish a new version," don't let the bump PR auto-close it (e.g. via "Closes #N") until the tag is actually pushed and the publish succeeds — otherwise the issue closes while the real publish is still pending.
+
 ## Common Mistakes
 
 | Mistake | Fix |

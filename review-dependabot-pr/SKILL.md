@@ -90,6 +90,10 @@ CI will re-run. If it passes, the PR can be merged.
 
 Note: Dependabot may overwrite your branch if it rebases. If that happens, your commits disappear — you may need to re-apply the fix or ask the user to handle it.
 
+### A pile of stuck Dependabot PRs usually means the gate is broken, not that each PR needs review
+
+If you see many patch/minor Dependabot PRs sitting open for weeks despite the auto-merge workflow, don't review them one by one first. Auto-merge only *completes* once every required check passes — so if one required check is broken for everyone (e.g. a pinned CI tool version that stopped supporting the current `ubuntu-latest` runner image), none of these PRs can land regardless of their own content. Check whether a required check has been failing across unrelated PRs before assuming each stuck PR has its own problem. Fix the shared gate once, then let the backlog re-run and auto-merge on its own.
+
 ## Merging
 
 Once satisfied the PR is safe:
