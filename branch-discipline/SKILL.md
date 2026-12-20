@@ -81,6 +81,14 @@ Push fixes to the same branch — the PR updates automatically. See `receiving-c
 
 Each piece of work gets its own branch, based on current main. Don't stack branches. If main moves forward, rebase before merging.
 
+## Dependent Changes
+
+Never leave two PRs open against main where one must merge before the other, with nothing enforcing that order. It is easy to merge them in the wrong order, and the user has to remember a rule the tooling doesn't know.
+
+If a change seems to need two ordered PRs (for example, a project rule that a database migration ships before the code that uses it), **ask the user before splitting**. Offer:
+- **One PR**, if the risk of shipping together is small (say what the risk is), or
+- **A stacked PR**: the second PR targets the first PR's branch, not main, so it can't land first. GitHub retargets it to main when the first merges.
+
 ## What Belongs on a Branch
 
 Everything — features, fixes, refactors, config, docs, dependency upgrades, "one-line fixes." No change is too small to skip the branch workflow.
