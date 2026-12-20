@@ -158,7 +158,13 @@ Subscribe to database changes (e.g., Postgres `LISTEN/NOTIFY`, Supabase Realtime
 2. Apply queued events when the user blurs / stops editing
 3. Advance the cursor so the next pull doesn't re-fetch these events
 
-Realtime is an optimization for responsiveness. The pull-based sync in Layer 2 is the source of correctness. If the WebSocket disconnects, the next pull catches up.
+Realtime is an optimization for responsiveness. The pull-based sync in Layer 2 is the source of correctness — but only if pulls actually happen. If pulls only run on local edits or the `online` event, a dead WebSocket means a device silently stops receiving remote changes. So:
+
+- **Realtime channels die silently.** E.g., Supabase closes a channel when the access token expires (such as when token refresh failed while offline) and does *not* resubscribe it; laptop sleep can kill sockets without any `offline` event. Watch the channel's own subscribe status, not just socket open/close.
+- **Catch-up pull on every (re)subscribe.** Realtime only delivers events inserted while subscribed; pull to fill the gap.
+- **Recovery loop while down.** On a timer (e.g., 30s), pull over HTTP and resubscribe on a fresh channel (unique topic, so the client doesn't hand back the stale errored one). Ignore late status callbacks from replaced channels.
+- **Pull on `online` and on `visibilitychange` → visible.**
+- **The status indicator must reflect liveness, not history.** "Synced" means "remote changes will reach me now" — i.e., the realtime channel is subscribed. A successful one-off pull only proves you were current at that instant; showing green on that basis breaks user trust when changes stop arriving.
 
 ## API Design
 
@@ -183,4 +189,5 @@ The `/api/state` endpoint is optional — it replays all events server-side and 
 | Integer positions for ordering | Use fractional indexing (strings). Integers require reindexing on insert. |
 | Sort by position only, no tiebreaker | Add `|| a.id.localeCompare(b.id)`. Two devices inserting at the same position must sort deterministically. |
 | Server clock for timestamps | Use client clock. Server just stores and relays. LWW uses client timestamps. |
+| Green "synced" after a one-off pull while realtime is down | Show synced only while the realtime channel is subscribed; run a pull + resubscribe recovery loop while it's down. |
 | Sync required for app to function | App must work with sync layer removed entirely. If `enableSync()` never runs, nothing breaks. |
