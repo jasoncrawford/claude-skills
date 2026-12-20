@@ -63,10 +63,12 @@ name: Tests
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]   # exercise main too, not only PRs
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pin; see "Pin the Toolchain" below
     timeout-minutes: 15
 
     steps:
@@ -160,7 +162,13 @@ const TOKEN_FLAG = process.env.VERCEL_TOKEN
   ? ` --token=${process.env.VERCEL_TOKEN}` : '';
 ```
 
-Store the token as a GitHub repository secret.
+Store the token as a GitHub repository secret, and **also as a Dependabot secret** (Settings → Secrets → Dependabot). Dependabot PRs can't read Actions secrets, so without it they run with an empty token and fail.
+
+`vercel dev` needs a token with account/team-level access: create it under the team with **All Projects**. A project-limited token passes `vercel pull` and `vercel project ls` but `vercel dev` fails with `PROJECT_UNAUTHORIZED` (and `vercel whoami` says the token can't read the account). A stale or wrong-scope secret fails with `NOT_AUTHORIZED` / `PROJECT_UNAUTHORIZED` right at server start; debug with a temporary step that runs those commands in CI.
+
+### Pin the Toolchain
+
+Never use `latest` for anything CI installs: the runner (`ubuntu-latest` silently moves to a new Ubuntu that Playwright may not support), `supabase/setup-cli` `version`, `npm i -g <cli>@latest`. Floating versions break every PR at once, including trivial Dependabot bumps, with no change in the repo. Pin them, and record the pins in the project docs so they get bumped deliberately. Dependabot doesn't track workflow inputs or `npm i -g` lines, so prefer devDependencies where possible.
 
 ### Case Sensitivity
 
@@ -173,7 +181,7 @@ If tests need a database, run it in CI too:
 ```yaml
 - uses: supabase/setup-cli@v1
   with:
-    version: latest
+    version: 2.78.1   # pin; never `latest`
 - run: supabase start
 # ... run tests ...
 - if: always()
