@@ -94,6 +94,15 @@ beforeEach(async () => {
 
 A shared `truncateAllTables()` helper is fine for a global teardown that runs after the entire suite, but not for per-test `beforeEach` when files run in parallel.
 
+#### Parallel checkouts: namespace schemas and ports per checkout
+
+Several checkouts on one machine (for example, agents working in parallel) all share one local database server. If every checkout's tests use the same schema names and the same fixed server ports, one run's setup rebuilds the schemas partway through another's — with *its own branch's* migrations — and the failures look like real bugs (`relation "people" does not exist`, a constraint your migration changed).
+
+- **Take a namespace from the environment**, with today's names as the default: e.g. `TEST_SCHEMA_PREFIX` (default `test`) giving `<prefix>_1..N` for worker schemas and `<prefix>` for the browser tests' schema, plus `E2E_WEB_PORT` / `E2E_API_PORT` for the servers the e2e runner starts. Specs should read the URL from one shared constant (or the runner's `baseURL`), never a literal `localhost:3100`.
+- **Scope destructive setup to your own namespace.** A "drop stale schemas" step must match only `^<prefix>_[0-9]+$`, and only the suite that owns those schemas should run it — not, say, the e2e setup, which would wipe a concurrent integration run's schemas.
+- **Constrain the prefix so namespaces can't overlap or hit real schemas**: e.g. require `^test[a-z0-9]*$` — starting with `test` keeps it away from `public`/`auth`, and no underscore means one prefix's `_N` pattern never matches another prefix's schemas.
+- Better still, derive the default namespace from the checkout path when nothing is set, so isolation doesn't depend on someone remembering a variable.
+
 ### 5. Loading the right config
 
 Your test runner loads `.env.test`. Your dev server loads `.env`. Production reads from the hosting platform. Keep the loading mechanism simple and explicit.
@@ -109,6 +118,8 @@ Your test runner loads `.env.test`. Your dev server loads `.env`. Production rea
 ```
 
 **Watch out for tools that merge env files.** Some frameworks (e.g., Vercel CLI's `vercel dev`) auto-load `.env` and override `process.env`. If your test runner sets `DATABASE_SCHEMA=test` via `env-cmd` but your API server subprocess loads `.env` which doesn't set `DATABASE_SCHEMA`, the API server falls back to the default — and your test writes hit the dev database. Keep environment-specific variables out of `.env` if they need to differ between test and dev and your tooling merges aggressively.
+
+**`env-cmd -f file` overrides variables already in the environment.** So `DB_SCHEMA=mine npm test` silently loses to a `DB_SCHEMA` in `.env.test`. For per-run settings, either keep them out of the env file entirely (read a separate variable like `TEST_SCHEMA_PREFIX` that the file never sets), or use `env-cmd --no-override -f .env.test` so the file only fills in what's unset — e.g. for servers a test runner launches with explicit `env`.
 
 ## Setting Up a New Project
 
@@ -151,6 +162,8 @@ For Supabase-specific setup details (GitHub integration config, seed file format
 | `beforeEach` truncates all tables across parallel test files | Each file truncates only its own tables — shared truncation causes concurrent files to lose data. |
 | Dev pointing at a shared cloud database | Run locally. Use Supabase CLI, Docker Compose, etc. Cloud is for production. |
 | Tool auto-loading `.env` clobbers test config | Keep differing variables out of `.env`, or use explicit loading that doesn't merge. |
+| Fixed test schema names and ports shared by every checkout | Take a schema prefix and ports from the environment; scope stale-schema drops to your own prefix. |
+| `FOO=x npm test` ignored because `.env.test` sets `FOO` | `env-cmd` overrides by default: keep per-run settings out of the file, or use `--no-override`. |
 
 ## Checklist
 
