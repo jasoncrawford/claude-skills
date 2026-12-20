@@ -144,11 +144,17 @@ Run both in separate terminals during development. The frontend works without th
 supabase init          # Creates supabase/ directory
 supabase start         # Starts local Postgres, Realtime, Auth, Studio
 supabase db reset      # Reapply all migrations from scratch
-supabase link          # Connect to cloud project for push/pull
-supabase db push       # Apply local migrations to cloud
+supabase link <ref>            # Set the checkout's default cloud project (optional)
+supabase db push --remote      # Apply migrations to the linked project (or --remote=<ref>)
 ```
 
-Local Supabase runs on `http://127.0.0.1:54321`. Credentials are deterministic (same for everyone) — safe to check into `.env`.
+**Supabase CLI v3 changed the default target.** `db push`, `gen types`, `migration list` and similar commands now act on the **local stack** unless you pass `--remote` (the linked project) or `--remote=<ref|branch|url>`. The v2 flags `--local`, `--linked`, `--project-ref` and `--db-url` are deprecated (removed in v4); drop `--local` and use `--remote` instead of the others. Scripts and CI that ran a bare `supabase db push` under v2 will silently try `127.0.0.1:54322` under v3. Workflows that install the CLI with `version: latest` pick this up without warning.
+
+Local Supabase defaults to `http://127.0.0.1:54321` (ports 54320–54329). Credentials are deterministic (same for everyone) — safe to check into `.env`.
+
+**Give each project its own port block.** The defaults collide as soon as a second local Supabase project is running (`Bind for 0.0.0.0:54322 failed: port is already allocated`), which blocks `supabase start` and every live-DB test. At setup, change every `port`/`shadow_port` in `supabase/config.toml` to an unused block (e.g. 544xx: API 54421, DB 54422, shadow 54420, pooler 54429, Studio 54423, mail 54424, analytics 54427). Check what's taken with `docker ps --format '{{.Names}} {{.Ports}}'`. Point `SUPABASE_URL` in `.env`, `.env.test`, `.env.example` and any test fallback URL at the new API port, and add a unit test that parses `config.toml` and asserts the env files match, so they can't drift.
+
+**Let `.env.test` win over inherited env vars in the test runner.** If the Playwright config fills `process.env` from `.env.test` only when a var is unset, a `SUPABASE_URL` exported by another project's shell (or an agent harness) points test files at a different database than the `env-cmd -f .env.test` web servers, which do override. Assign unconditionally so both sides agree.
 
 ### Supabase client singleton (server-side)
 
@@ -220,7 +226,7 @@ Let each platform's GitHub integration deploy `main`. Don't write your own deplo
 - **Vercel's Git integration** builds and deploys `main` to production, and builds a preview for each PR. Leave `git.deploymentEnabled` out of `vercel.json`. Setting `"main": false` turns production deploys off.
 - **Supabase's GitHub integration** applies new files in `supabase/migrations` to the production database on each merge to `main`. **It's available on every plan, free included, and doesn't need Branching.** Set it up in the Supabase project under **Integrations > GitHub**: connect the repo, set the working directory to `.` (see below), set the production branch to `main`, and turn **"Deploy to production"** on.
 
-Neither one needs a credential in the repo or in CI. Don't replace them with a GitHub Actions workflow that runs `supabase db push` and `vercel deploy`. That needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and `VERCEL_TOKEN` as secrets. Supabase only shows the database password once, so recovering it means a reset that takes the live app down. And if any secret is missing, nothing deploys. One project did exactly this: production silently stopped updating for three merges, and the fix was to go back to the integrations.
+Neither one needs a credential in the repo or in CI. Don't replace them with a GitHub Actions workflow that runs `supabase db push` and `vercel deploy`. That needs `SUPABASE_ACCESS_TOKEN` and `VERCEL_TOKEN` as secrets (CLI v2 also needed `SUPABASE_DB_PASSWORD`; v3 creates a temporary login role from the access token). If any secret is missing, nothing deploys. One project did exactly this: production silently stopped updating for three merges, and the fix was to go back to the integrations.
 
 **What the Supabase integration pushes to production:** migrations, plus any edge functions and storage buckets declared in `config.toml`. It doesn't push `config.toml`'s auth, API or other settings, or run the seed, unless a `[remotes.<name>]` section names the production project ID. Keep `config.toml` free of `[remotes]` unless you mean to manage production's config from the file. Otherwise local values like `site_url = "http://localhost:3000"` could reach production. A test that reads `config.toml` and fails on `^\[remotes` is a cheap guard.
 
@@ -304,12 +310,13 @@ If you see `failed to parse config: 'db' has invalid keys:`, remove the offendin
 | API functions crash with module errors in production | Root tsconfig uses ESNext, Vercel needs CommonJS | Add `api/tsconfig.json` with `"module": "CommonJS"` |
 | `vercel dev` overrides env vars from `.env` | Vercel CLI auto-loads `.env` into process.env for serverless functions | Don't put environment-differentiating vars (like `SUPABASE_SCHEMA`) in `.env` — only put them in `.env.test` |
 | Test data shows up in dev database | Test and dev share the same Postgres schema | Use `SUPABASE_SCHEMA=test` with a separate schema |
-| `supabase start` fails | Docker not running, or port conflict | Start Docker Desktop; check nothing else is on port 54321 |
+| `supabase start` fails | Docker not running, or port conflict | Start Docker Desktop; if "port is already allocated", another local Supabase project is on the same ports. Give this project its own port block in `config.toml` (see "Supabase CLI for local database") |
 | Realtime not working locally | Table not added to realtime publication | Add `ALTER PUBLICATION supabase_realtime ADD TABLE your_table;` to migration |
 | Deploy works but API returns 500 | Missing env vars in Vercel dashboard | Check all required vars are set for the Production environment |
 | Supabase project pauses on free tier | No activity for 7 days | Visit the dashboard to unpause; set a reminder if tests depend on cloud |
-| `supabase db push` (by hand from a laptop) fails with `unknown flag: --project-ref` | The `--project-ref` flag was removed from newer CLI versions | Remove the flag; pass the project ref via `SUPABASE_PROJECT_ID` env var instead |
-| `supabase db push` fails with "IPv6 is not supported on your current network" | The network (e.g. a CI runner) has no IPv6; Supabase resolves to an IPv6 address | Run `supabase link --project-ref $REF` before `db push`, which caches the IPv4 pooler URL. Better for CI: use the GitHub integration and don't push from CI at all |
+| `supabase db push` fails with `unknown flag: --project-ref` | The `--project-ref` flag was removed from newer CLI versions | Use `supabase db push --remote=<ref>` (CLI v3) |
+| `supabase db push` in CI fails with `connect ECONNREFUSED 127.0.0.1:54322` | CLI v3 targets the local stack by default; v2 targeted the linked project | `supabase db push --remote="$REF" --yes` with `SUPABASE_ACCESS_TOKEN` set. `--yes` (or `SUPABASE_YES=1` in the shell) is required: v3 refuses hosted changes in non-interactive runs without it. No `supabase link` step or DB password needed. Verify with `--dry-run`, which is read-only |
+| `supabase db push` fails with "IPv6 is not supported on your current network" | The network (e.g. a CI runner) has no IPv6, and the CLI couldn't look up the IPv4 pooler | Make sure `SUPABASE_ACCESS_TOKEN` is valid: with it, CLI v3's `--remote=<ref>` resolves the pooler via the Management API without a link. On CLI v2, run `supabase link --project-ref $REF` first. Better for CI: use the GitHub integration and don't push from CI at all |
 | Merges stop reaching production after adding a deploy workflow | A hand-rolled workflow turned off Vercel's `main` deploys (`git.deploymentEnabled.main: false`) and needs secrets that aren't set | Delete the workflow, remove that `vercel.json` setting, and connect Supabase's GitHub integration with "Deploy to production" on (any plan) |
 | Branching seed file not found (`supabase/supabase/seed.sql`) | GitHub integration "Supabase directory" set to `supabase` instead of `.` | Change to `.` in Project Settings > Integrations > GitHub |
 | Branching config parse error (`invalid keys`) | `health_timeout` or other newer config keys not supported by branching CLI | Remove the unsupported key from `config.toml` |

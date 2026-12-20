@@ -39,9 +39,9 @@ supabase/migrations/
   20260401120000_add_indexes.sql             ← new change
 ```
 
-Apply with: `supabase db push` (or equivalent for your stack).
+Apply with: `supabase db push --remote` (or equivalent for your stack). In Supabase CLI v3 a bare `db push` targets the local stack.
 
-Auto-apply on merge: **use the platform's own integration first.** For Supabase, that's the GitHub integration with "Deploy to production" on. It works on every plan, needs no secrets, and applies `supabase/migrations` when you merge to `main` (see **vercel-supabase-stack**). Write your own CI workflow that runs `supabase db push` only if no integration can do the job. That route needs a database password and an access token stored as CI secrets, and it fails closed: if those are missing, nothing deploys.
+Auto-apply on merge: **use the platform's own integration first.** For Supabase, that's the GitHub integration with "Deploy to production" on. It works on every plan, needs no secrets, and applies `supabase/migrations` when you merge to `main` (see **vercel-supabase-stack**). Write your own CI workflow that runs `supabase db push` only if no integration can do the job. That route needs an access token stored as a CI secret (CLI v2 also needed a database password), and it fails closed: if those are missing, nothing deploys.
 
 ## Service Config Files
 

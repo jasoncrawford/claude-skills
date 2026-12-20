@@ -23,7 +23,7 @@ export function initDb(client: DbClient<Database>): void { db = client; }
 
 Each model imports `db` from there. Never call `initModel(client)` separately per class.
 
-Use generated types (e.g. `supabase gen types typescript --local > src/database.types.ts` for Supabase, or your ORM's codegen equivalent) so query results are typed without manual casting.
+Use generated types (e.g. `supabase gen types typescript > src/database.types.ts` for Supabase, or your ORM's codegen equivalent) so query results are typed without manual casting.
 
 ## Class Structure
 
