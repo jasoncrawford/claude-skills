@@ -1,6 +1,6 @@
 ---
 name: install-missing-packages
-description: Use when tests, builds, or type-checks fail with "Cannot find package", "Cannot find module", or similar import resolution errors — before diagnosing further or accepting failures
+description: Use when tests, builds, or type-checks fail with "Cannot find package", "Cannot find module", or similar import resolution errors, or Playwright reports a missing browser executable — before diagnosing further or accepting failures
 ---
 
 # Install Missing Packages
@@ -16,6 +16,7 @@ When you see module-not-found errors, **run the package manager install command 
 - `Module not found: Error: Can't resolve 'X'`
 - `error TS2307: Cannot find module 'X' or its corresponding type declarations`
 - Tests fail with import errors, even if the same errors appear on `main`
+- Playwright: `Executable doesn't exist at .../ms-playwright/...`
 
 ## The Rule
 
@@ -29,6 +30,10 @@ pip install -r requirements.txt  # if requirements.txt present
 ```
 
 Then re-run the failing command and confirm whether the error is resolved.
+
+**Nested packages:** if the failing code lives in a subdirectory with its own `package.json` (e.g. `frontend/`), install there too — the root install doesn't cover it.
+
+**Browser/tool binaries:** Playwright failing with `browserType.launch: Executable doesn't exist at .../ms-playwright/...` means the browser binary isn't downloaded, not that tests are broken. Run `npx playwright install chromium` (or the browser named in the error) and re-run.
 
 ## Common Rationalizations to Reject
 
