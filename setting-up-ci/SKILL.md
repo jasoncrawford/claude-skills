@@ -179,14 +179,28 @@ macOS filesystem is case-insensitive. Linux is case-sensitive. `import './Utils'
 If tests need a database, run it in CI too:
 
 ```yaml
-- uses: supabase/setup-cli@v1
-  with:
-    version: 2.78.1   # pin; never `latest`
+- uses: ./.github/actions/setup-supabase-cli   # see below
 - run: supabase start
 # ... run tests ...
 - if: always()
   run: supabase stop
 ```
+
+**Pin the Supabase CLI via npm so Dependabot bumps it.** Add `supabase` as a devDependency, then have a local composite action (`.github/actions/setup-supabase-cli/action.yml`) read the exact version from the lockfile and pass it to `setup-cli`. That keeps the fast binary install (no `npm ci` needed in migrate/type-gen workflows) and gives one place to change, used by every workflow:
+
+```yaml
+runs:
+  using: composite
+  steps:
+    - id: supabase-version
+      shell: bash
+      run: echo "version=$(jq -r '.packages["node_modules/supabase"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+    - uses: supabase/setup-cli@<sha>
+      with:
+        version: ${{ steps.supabase-version.outputs.version }}
+```
+
+Dependabot's `github-actions` entry with `directory: "/"` only scans `.github/workflows`, so list local composite actions too (`directories: ["/", "/.github/actions/setup-supabase-cli"]`) or the `setup-cli` pin inside them goes stale. A small test that fails if any workflow uses `version: latest` or calls `setup-cli` directly keeps this from regressing.
 
 Always clean up with `if: always()`.
 
