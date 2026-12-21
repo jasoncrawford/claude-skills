@@ -22,6 +22,7 @@ const rows = Math.max(1, Math.ceil(width / cols));      // empty line still take
 - **Strip escape sequences** before measuring: `/\x1b\[[0-9;]*[A-Za-z]/g` covers SGR and cursor codes.
 - **Count display columns, not UTF-16 units.** `str.length` miscounts surrogate pairs. `[...str].length` counts code points, which is right for most Western text; for CJK and emoji (two columns each) use a library like `string-width`.
 - **Deferred wrap:** a line exactly `cols` wide takes **one** row, not two. After printing into the last column, xterm-compatible terminals leave the cursor there in a "pending wrap" state and only wrap when the next printable character arrives; `\r`, `\n`, and cursor moves cancel it. `ceil(width / cols)` already gets this right.
+- **Wide characters wrap early:** a two-column character that would start in the last column moves to the next row instead, leaving that column blank. So once wide characters are possible, `ceil(width / cols)` can under-count. Lay the line out grapheme by grapheme instead (`Intl.Segmenter`, plus `string-width` for each grapheme, after stripping ANSI codes), tracking row and column. The same walk tells you where an inline text cursor ends up. A test terminal emulator has to model wide characters too, or it can't catch any of this.
 
 ## Pattern: one object owns the block
 
