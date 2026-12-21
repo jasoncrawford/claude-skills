@@ -91,7 +91,8 @@ If a change seems to need two ordered PRs (for example, a project rule that a da
 
 ### Creating and maintaining a stack
 
-- CLI: `gh extension install github/gh-stack` (needs gh 2.90+), then `gh stack init` → commit → `gh stack add <branch>` → commit → `gh stack submit`. `gh stack link` turns existing branches/PRs into a stack. Or create the bottom PR against main on the web, then the next PR against the bottom PR's branch.
+- CLI: `gh extension install github/gh-stack` (needs gh 2.90+), then `gh stack init` → commit → `gh stack add <branch>` → commit → `gh stack submit`. `gh stack link` turns existing branches/PRs into a stack.
+- Without the extension: create the bottom PR against main, then the next PR against the bottom PR's branch (on the web or with `gh pr create --base <bottom-branch>`). Then confirm GitHub shows them as a stack (stack icon / stack map on the PR). If it doesn't, link them with `gh stack link`, or tell the user so they can — an unlinked PR targeting another branch does not get CI against main or automatic rebasing.
 - Stacks require linear history between their branches. If anything pushes to a lower branch (including a CI bot, such as a workflow that commits regenerated types), rebase the stack: the **Rebase stack** button on the PR, or `gh stack rebase && gh stack push`. Approvals survive if the diff doesn't change.
 
 ### Merging a stack whose order matters for deployment
