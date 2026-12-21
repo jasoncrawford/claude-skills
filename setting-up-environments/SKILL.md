@@ -28,6 +28,15 @@ Every project needs at least three isolated environments: **test**, **dev**, and
 
 Test and dev configs contain local/throwaway credentials (local database, test API keys). Checking them in means any developer can clone and run immediately — no setup doc to follow, no secrets to request. These credentials have no security value outside the developer's machine.
 
+### Exception: test-only auth bypasses
+
+A credential is only throwaway if no deployed code accepts it. A test-only admin/bearer token that skips per-user auth is a master key if the same code path is live in production, and committing its value publishes it. For such tokens:
+
+- **Refuse the path in production** (e.g. `VERCEL_ENV === 'production'`). This is a security gate, not the behavioral branching warned against below.
+- **Fail closed**: if the token is unset or short, treat bypass auth as disabled. Never build the expected value by interpolating an env var (`` `Bearer ${process.env.TOKEN}` `` matches `Bearer undefined`).
+- **Compare in constant time** (`crypto.timingSafeEqual`, ideally on hashes so lengths match).
+- **Don't commit the value**: have the test runner generate one per run (e.g. in `playwright.config.ts`, set `process.env.X ||= randomBytes(32)` so the dev servers and workers inherit it), and leave it out of `.env`/`.env.test`.
+
 ### Why production is never checked in
 
 Production credentials grant access to real user data. They belong in your hosting platform's environment variable UI, not in any file on any developer's laptop. If your `.env` contains production database URLs, you have a security problem.
@@ -98,10 +107,16 @@ A shared `truncateAllTables()` helper is fine for a global teardown that runs af
 
 Several checkouts on one machine (for example, agents working in parallel) all share one local database server. If every checkout's tests use the same schema names and the same fixed server ports, one run's setup rebuilds the schemas partway through another's — with *its own branch's* migrations — and the failures look like real bugs (`relation "people" does not exist`, a constraint your migration changed).
 
-- **Take a namespace from the environment**, with today's names as the default: e.g. `TEST_SCHEMA_PREFIX` (default `test`) giving `<prefix>_1..N` for worker schemas and `<prefix>` for the browser tests' schema, plus `E2E_WEB_PORT` / `E2E_API_PORT` for the servers the e2e runner starts. Specs should read the URL from one shared constant (or the runner's `baseURL`), never a literal `localhost:3100`.
+- **Isolate by default; don't rely on settings.** Variables that someone (or an agent) has to remember get forgotten, and then every checkout shares the same schemas and ports. When nothing is set and not in CI, derive the namespace from a short hash of the checkout's path:
+  - schema prefix: `test` + 6 hex digits of `sha256(repoRoot)` (e.g. `testa1b2c3`), giving `<prefix>_1..N` for worker schemas and `<prefix>` for the browser tests' schema;
+  - ports: a pair picked from a range by the same hash (e.g. `4100 + 2 * (hash % 450)` for web, +1 for the API).
+  Resolve the repo root from the module's own location (`path.resolve(import.meta.dirname, '..')`), not `process.cwd()`, so every process (test runner, workers, setup scripts, launched servers) derives the same value.
+- **Keep fixed defaults in CI** (`CI` set: `test`, 3100/3101): one checkout per machine, and predictable names make CI logs easier to read.
+- **Let explicit settings win**, in CI or not: e.g. `TEST_SCHEMA_PREFIX`, `E2E_WEB_PORT`, `E2E_API_PORT`. Specs should read the URL from one shared constant (or the runner's `baseURL`), never a literal `localhost:3100`.
+- **Make port clashes fail loudly.** Two hashes can still land on the same ports. Start servers with a strict port (Vite `strictPort`, no `reuseExistingServer`), so a clash fails the run instead of silently sharing another checkout's server.
 - **Scope destructive setup to your own namespace.** A "drop stale schemas" step must match only `^<prefix>_[0-9]+$`, and only the suite that owns those schemas should run it — not, say, the e2e setup, which would wipe a concurrent integration run's schemas.
 - **Constrain the prefix so namespaces can't overlap or hit real schemas**: e.g. require `^test[a-z0-9]*$` — starting with `test` keeps it away from `public`/`auth`, and no underscore means one prefix's `_N` pattern never matches another prefix's schemas.
-- Better still, derive the default namespace from the checkout path when nothing is set, so isolation doesn't depend on someone remembering a variable.
+- **Give leftovers a cleanup command.** Each new checkout path (e.g. a fresh agent workspace) leaves its schemas behind. Provide a script that lists test schemas, marking the current checkout's, and can drop the others — documented as safe only when no other checkout is running tests, since it can't tell a leftover from a schema in use.
 
 ### 5. Loading the right config
 
@@ -162,7 +177,9 @@ For Supabase-specific setup details (GitHub integration config, seed file format
 | `beforeEach` truncates all tables across parallel test files | Each file truncates only its own tables — shared truncation causes concurrent files to lose data. |
 | Dev pointing at a shared cloud database | Run locally. Use Supabase CLI, Docker Compose, etc. Cloud is for production. |
 | Tool auto-loading `.env` clobbers test config | Keep differing variables out of `.env`, or use explicit loading that doesn't merge. |
-| Fixed test schema names and ports shared by every checkout | Take a schema prefix and ports from the environment; scope stale-schema drops to your own prefix. |
+| Fixed test schema names and ports shared by every checkout | Derive a schema prefix and ports from the checkout's path by default (fixed in CI, overridable by env); scope stale-schema drops to your own prefix. |
+| Per-checkout isolation that only works if someone sets variables | Make the isolated values the default; parallel agents will forget. |
+| Test-only admin/bypass token committed and accepted in production | Refuse it in production, fail closed when unset, generate it per test run. See "Exception: test-only auth bypasses". |
 | `FOO=x npm test` ignored because `.env.test` sets `FOO` | `env-cmd` overrides by default: keep per-run settings out of the file, or use `--no-override`. |
 
 ## Checklist
@@ -175,5 +192,7 @@ For Supabase-specific setup details (GitHub integration config, seed file format
 - [ ] Test scripts explicitly load `.env.test`
 - [ ] Test and dev databases/schemas are isolated
 - [ ] Test and dev services run locally (no cloud dependencies)
+- [ ] Any test-only auth bypass is refused in production, fails closed when unset, and its token is generated rather than committed
 - [ ] No `if (NODE_ENV === ...)` branching in application code
 - [ ] Running tests leaves dev database unchanged
+- [ ] Two checkouts can run the full test suite at once with nothing set (distinct schemas and ports by default)
