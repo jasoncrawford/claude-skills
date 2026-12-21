@@ -94,6 +94,12 @@ Note: Dependabot may overwrite your branch if it rebases. If that happens, your 
 
 If you see many patch/minor Dependabot PRs sitting open for weeks despite the auto-merge workflow, don't review them one by one first. Auto-merge only *completes* once every required check passes — so if one required check is broken for everyone (e.g. a pinned CI tool version that stopped supporting the current `ubuntu-latest` runner image), none of these PRs can land regardless of their own content. Check whether a required check has been failing across unrelated PRs before assuming each stuck PR has its own problem. Fix the shared gate once, then let the backlog re-run and auto-merge on its own.
 
+### Dependabot's lockfile drops native bindings of peer-only packages
+
+If every npm Dependabot PR fails with "Cannot find native binding" / "Cannot find module '@rolldown/binding-…'" (or `@rollup/rollup-*`, `lightningcss-*`, `@esbuild/*`), diff the PR's `package-lock.json` against main. If it deletes platform-specific packages, check which entries carry both `"peer": true` and `"optional": true` on main. Dependabot drops exactly those when it regenerates the lockfile, even though local `npm install --package-lock-only` keeps them. The usual cause is a tool such as `vite` that is installed only to satisfy another package's peer dependency (e.g. vitest's).
+
+Fix it on main, not on each PR: add the peer-installed parent as a direct devDependency, pinned to the version already locked. That clears the `peer` flags. Add a test that fails if any lockfile entry is both `peer` and `optional`. Then comment `@dependabot rebase` on the stuck PRs so they regenerate.
+
 ## Merging
 
 Once satisfied the PR is safe:
