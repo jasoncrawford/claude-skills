@@ -166,6 +166,18 @@ Realtime is an optimization for responsiveness. The pull-based sync in Layer 2 i
 - **Pull on `online` and on `visibilitychange` → visible.**
 - **The status indicator must reflect liveness, not history.** "Synced" means "remote changes will reach me now" — i.e., the realtime channel is subscribed. A successful one-off pull only proves you were current at that instant; showing green on that basis breaks user trust when changes stop arriving.
 
+## Accounts: Local Data Belongs to One User
+
+Once sync has user accounts, everything in local storage (event log, projected state, pull cursor, client id) belongs to whichever user created it. If it outlives that user's session in the browser, the next user to sign in will see the previous user's items, push the previous user's unsynced events under their own account (copying them in permanently), and inherit a cursor that skips their own older server events.
+
+- **Record the owner.** Store the user id that owns the local data. Keep it after sign-out, so that a late write after the clear (e.g. from a sync that outlived its timeout) is still detected.
+- **Sign-out: flush, then clear.** Try one last push so unsynced edits aren't lost, with a timeout. Then clear the account data whether or not the push worked. If a sync is already running, wait for it to finish and then run another; the running one may have started before the latest edits.
+- **Sign-in as a different user: clear before syncing.** Compare the session's user id to the recorded owner *before* enabling sync. This also covers sessions that expired without an explicit sign-out, which look the same as sign-outs to the auth library.
+- **Regenerate the client id when clearing.** Pulls filter out events with your own client id. If a device keeps its old client id after a clear, the same user signing back in never re-downloads the events they created on that device.
+- **Reload after clearing.** The client id, event caches, queued remote events and undo stacks live in memory too; a reload is the simplest way to rebuild them from empty storage.
+- **Data with no recorded owner** (written before ownership was tracked): adopt it for the next user rather than discard it, or existing users lose unsynced edits on upgrade. Accept that data left behind by old-version sign-outs passes to the next user, once.
+- **Keep preferences.** UI settings (view mode, theme) aren't account data and can stay.
+
 ## API Design
 
 Two endpoints are sufficient:
@@ -190,4 +202,6 @@ The `/api/state` endpoint is optional — it replays all events server-side and 
 | Sort by position only, no tiebreaker | Add `|| a.id.localeCompare(b.id)`. Two devices inserting at the same position must sort deterministically. |
 | Server clock for timestamps | Use client clock. Server just stores and relays. LWW uses client timestamps. |
 | Green "synced" after a one-off pull while realtime is down | Show synced only while the realtime channel is subscribed; run a pull + resubscribe recovery loop while it's down. |
+| Sign-out only ends the auth session | Flush, then clear the local event log, cursor and client id. Record the owning user id and clear when a different user signs in. |
+| Keeping the client id after clearing local data | Regenerate it; otherwise pulls filter out the device's own server events and they never come back. |
 | Sync required for app to function | App must work with sync layer removed entirely. If `enableSync()` never runs, nothing breaks. |
